@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { Analytics } from '@vercel/analytics/react';
 import { HelmetProvider } from 'react-helmet-async';
 import { OnePager } from './site/OnePager';
@@ -7,6 +7,7 @@ import { ContactPage, PlainPage } from './site/PlainPage';
 import { LandingCommunication } from './site/LandingPage';
 import { MentionsLegales } from './pages/MentionsLegales';
 import { PolitiqueConfidentialite } from './pages/PolitiqueConfidentialite';
+import { initLiquidButtons } from './site/behaviors';
 import './site/site.css';
 
 // Everything public lives on the one-pager; its sections and sheets answer
@@ -41,6 +42,7 @@ export function AppRoutes() {
 }
 
 function App() {
+  useEffect(() => initLiquidButtons(), []);
   return (
     <HelmetProvider>
       <BrowserRouter>

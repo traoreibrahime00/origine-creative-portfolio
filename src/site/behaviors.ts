@@ -577,3 +577,111 @@ export async function copyText(text: string) {
     return false;
   }
 }
+
+// ---- Liquid glass buttons ----
+// Every .pill-button behaves like a drop of glass: it swells under the pointer,
+// a highlight follows the cursor, and when held and dragged it follows the
+// pointer a little way, stretches along the pull and springs back, wobbling,
+// when let go. One delegated listener covers buttons React mounts later.
+type Drop = {
+  x: number; y: number; vx: number; vy: number; s: number; vs: number;
+  tx: number; ty: number; ts: number; raf: number;
+};
+export function initLiquidButtons() {
+  if (reduceMotion()) return () => {};
+  const SELECTOR = '.pill-button';
+  const K = 320; // spring stiffness
+  const C = 2 * 0.42 * Math.sqrt(K); // damping ratio 0.42: one soft wobble
+  const REACH = 16; // px the drop can be pulled
+  const drops = new WeakMap<HTMLElement, Drop>();
+  let held: { el: HTMLElement; ox: number; oy: number } | null = null;
+  let hovered: HTMLElement | null = null;
+  document.documentElement.classList.add('liquid-ready');
+
+  const drop = (el: HTMLElement) => {
+    let d = drops.get(el);
+    if (!d) { d = { x: 0, y: 0, vx: 0, vy: 0, s: 1, vs: 0, tx: 0, ty: 0, ts: 1, raf: 0 }; drops.set(el, d); }
+    return d;
+  };
+  const isOff = (el: HTMLElement) => (el as HTMLButtonElement).disabled === true;
+
+  const paint = (el: HTMLElement, d: Drop) => {
+    const len = Math.hypot(d.x, d.y);
+    const e = Math.min(len / 60, 0.22); // stretch along the pull, thin across it
+    const a = Math.atan2(d.y, d.x);
+    el.style.transform = len < 0.05 && Math.abs(d.s - 1) < 0.0005 ? '' :
+      `translate(${d.x.toFixed(2)}px, ${d.y.toFixed(2)}px) rotate(${a.toFixed(4)}rad) ` +
+      `scale(${(1 + e).toFixed(4)}, ${(1 - e * 0.55).toFixed(4)}) rotate(${(-a).toFixed(4)}rad) scale(${d.s.toFixed(4)})`;
+  };
+  const run = (el: HTMLElement) => {
+    const d = drop(el);
+    if (d.raf) return;
+    let last = performance.now();
+    const frame = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 1 / 30);
+      last = now;
+      d.vx += (K * (d.tx - d.x) - C * d.vx) * dt; d.x += d.vx * dt;
+      d.vy += (K * (d.ty - d.y) - C * d.vy) * dt; d.y += d.vy * dt;
+      d.vs += (K * (d.ts - d.s) - C * d.vs) * dt; d.s += d.vs * dt;
+      paint(el, d);
+      const moving = Math.abs(d.tx - d.x) + Math.abs(d.ty - d.y) + Math.abs(d.vx) + Math.abs(d.vy) > 0.02 ||
+        Math.abs(d.ts - d.s) + Math.abs(d.vs) > 0.0005;
+      if (moving) d.raf = requestAnimationFrame(frame);
+      else { d.x = d.tx; d.y = d.ty; d.s = d.ts; d.vx = d.vy = d.vs = 0; d.raf = 0; paint(el, d); }
+    };
+    d.raf = requestAnimationFrame(frame);
+  };
+  const glint = (el: HTMLElement, e: PointerEvent) => {
+    const r = el.getBoundingClientRect();
+    el.style.setProperty('--gx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+    el.style.setProperty('--gy', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+  };
+  const target = (e: Event) => (e.target as Element | null)?.closest?.(SELECTOR) as HTMLElement | null;
+
+  const over = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    const el = target(e);
+    if (el === hovered) { if (el) glint(el, e); return; }
+    if (hovered && hovered !== held?.el) { drop(hovered).ts = 1; run(hovered); }
+    hovered = el && !isOff(el) ? el : null;
+    if (hovered) { glint(hovered, e); if (hovered !== held?.el) { drop(hovered).ts = 1.04; run(hovered); } }
+  };
+  const down = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const el = target(e);
+    if (!el || isOff(el)) return;
+    held = { el, ox: e.clientX, oy: e.clientY };
+    glint(el, e);
+    drop(el).ts = 0.97;
+    run(el);
+  };
+  const move = (e: PointerEvent) => {
+    if (!held) return;
+    const d = drop(held.el);
+    const pull = (v: number) => REACH * Math.tanh((v * 0.4) / REACH); // rubber band
+    d.tx = pull(e.clientX - held.ox);
+    d.ty = pull(e.clientY - held.oy);
+    run(held.el);
+  };
+  const up = () => {
+    if (!held) return;
+    const d = drop(held.el);
+    d.tx = 0; d.ty = 0; d.ts = held.el === hovered ? 1.04 : 1;
+    run(held.el);
+    held = null;
+  };
+
+  document.addEventListener('pointermove', over, { passive: true });
+  document.addEventListener('pointerdown', down);
+  window.addEventListener('pointermove', move, { passive: true });
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+  return () => {
+    document.documentElement.classList.remove('liquid-ready');
+    document.removeEventListener('pointermove', over);
+    document.removeEventListener('pointerdown', down);
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+  };
+}
